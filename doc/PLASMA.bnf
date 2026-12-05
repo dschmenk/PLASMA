@@ -1,0 +1,254 @@
+// =================================================================
+// START SYMBOL
+// =================================================================
+program         ::= { global_declaration } module_code
+
+module_code     ::= statement_list [ "return" expression ] "done"
+
+// =================================================================
+// GLOBAL DECLARATIONS (no semicolons required)
+// =================================================================
+global_declaration
+                ::= "const" identifier "=" expression
+                  | type_specifier identifier [ "[" expression "]" ] "=" array_init
+                  | predef_declaration
+                  | export_definition
+                  | import_declaration
+                  | include_directive
+                  | struc_definition
+                  | string_declaration
+
+type_specifier  ::= "byte" | "word" | "var" | "char"
+array_init      ::= "{" [ expression { "," expression } ] "}"
+
+// =================================================================
+// STRING DECLARATION (Pascal-style: byte length + characters)
+// =================================================================
+string_declaration
+                ::= "char" identifier "=" string_literal
+
+string_literal  ::= '"' [^"\n]* '"'
+// Stored as: byte length + characters (no null terminator)
+// Equivalent to: byte identifier[length+1] = {length, c1, ..., cn}
+
+// =================================================================
+// PREDEF / EXPORT DEFINITIONS (no body)
+// =================================================================
+predef_declaration
+                ::= "predef" identifier "(" [ parameter_list ] ")" return_count
+
+export_definition
+                ::= "export" "def" identifier "(" [ parameter_list ] ")" return_count 
+                    statement_block  
+                    "end"
+
+parameter_list  ::= param { "," param }
+param           ::= type_specifier identifier
+
+return_count    ::= "#" integer_literal   // e.g., #0, #1, #2
+
+// =================================================================
+// IMPORT DECLARATION (module-level import)
+// =================================================================
+import_declaration
+                ::= "import" identifier { import_item } "end"
+
+import_item     ::= "const" identifier "=" expression
+                  | type_specifier identifier [ "[" expression "]" ] "=" array_init
+                  | "predef" identifier "(" [ parameter_list ] ")" return_count
+
+// =================================================================
+// INCLUDE DIRECTIVE (textual inclusion)
+// =================================================================
+include_directive
+                ::= "include" string_literal
+
+// =================================================================
+// STRUCT DEFINITION (byte-sized and word-sized offsets)
+// =================================================================
+struc_definition
+                ::= "struc" identifier
+                    { struct_member }
+                    "end"
+
+struct_member     ::= type_specifier identifier [ "[" expression "]" ]
+
+// =================================================================
+// PROCEDURE DEFINITION (with body)
+// =================================================================
+procedure_definition
+                ::= "def" identifier "(" [ parameter_list ] ")" return_count 
+                    statement_block  
+                    "end"
+
+// =================================================================
+// STATEMENT BLOCKS (inside procedures/struc)
+// =================================================================
+statement_block ::= { local_declaration } statement_list
+
+local_declaration
+                ::= "const" identifier "=" expression
+                  | type_specifier identifier          // no initialization!
+
+// =================================================================
+// STATEMENTS (all newline-terminated; semicolons optional separators)
+// =================================================================
+statement       ::= block_statement
+                  | simple_statement
+
+simple_statement
+                ::= expression
+                  | assignment
+                  | return_statement
+                  | break_statement
+                  | continue_statement
+
+// =================================================================
+// MULTIPLE VALUE ASSIGNMENT (comma-separated lvalues/rvalues)
+// =================================================================
+assignment      ::= lvalue_list "=" rvalue_list
+
+lvalue_list     ::= lvalue { "," lvalue }
+
+rvalue_list     ::= rvalue { "," rvalue }
+
+lvalue          ::= identifier
+                | lvalue "." integer_literal   // byte field offset: base + offset_in_bytes
+                | lvalue ":" identifier         // word field name access: base + (offset*2)
+                | lvalue "->" identifier        // pointer byte field access
+                | lvalue "=>" identifier        // pointer word field access
+                | dereference_expression        // * and ^ are lvalues!
+                | lvalue "[" expression "]"
+
+rvalue          ::= expression
+                  | procedure_call
+
+// =================================================================
+// DEREFERENCE OPERATORS (byte vs word)
+// =================================================================
+dereference_expression
+                ::= "*" unary_expr            // word dereference (2 bytes)
+                  | "^" unary_expr            // byte dereference (1 byte)
+
+// =================================================================
+// ADDRESS-OF OPERATOR
+// =================================================================
+address_expression
+                ::= "@" identifier
+
+// =================================================================
+// CONTROL STRUCTURES (no curly braces)
+// =================================================================
+block_statement ::= if_statement
+                  | while_statement
+                  | for_statement
+                  | repeat_statement
+                  | when_statement
+
+if_statement    ::= "if" "(" expression ")" statement [ "else" statement ] "fi"
+                  | "if" "(" expression ")"
+                    { statement }
+                    { "elif" "(" expression ")" { statement } }
+                    [ "else" { statement } ]
+                    "fi"
+
+while_statement ::= "while" "(" expression ")"
+                    { statement } [ break_statement ] [ continue_statement ]
+                    "loop"
+
+for_statement   ::= "for" identifier "=" expression "to" expression [ "step" expression ]
+                    { statement } [ break_statement ] [ continue_statement ]
+                    "next"
+
+repeat_statement
+                ::= "repeat"
+                    { statement } [ break_statement ] [ continue_statement ]
+                    "until" "(" expression ")"
+
+when_statement  ::= "when" expression
+                    { "is" expression { statement } [ break_statement ] }
+                    [ "otherwise" { statement } [ break_statement ] ]
+                    "wend"
+
+// =================================================================
+// RETURN & CONTROL FLOW (inside procedures)
+// =================================================================
+return_statement
+                ::= "ret" [ expression { "," expression } ]
+                  | "return" [ expression { "," expression } ]
+
+break_statement   ::= "break"
+continue_statement ::= "continue"
+
+// =================================================================
+// EXPRESSIONS (precedence: highest → lowest)
+// =================================================================
+expression      ::= logical_or_expr
+
+logical_or_expr
+                ::= logical_and_expr 
+                  | logical_or_expr "||" logical_and_expr
+                  | logical_or_expr "or" logical_and_expr
+
+logical_and_expr
+                ::= bitwise_or_expr 
+                  | logical_and_expr "&&" bitwise_or_expr
+                  | logical_and_expr "and" bitwise_or_expr
+
+bitwise_or_expr
+                ::= bitwise_and_expr 
+                  | bitwise_or_expr "|" bitwise_and_expr
+
+bitwise_and_expr
+                ::= additive_expr 
+                  | bitwise_and_expr "&" additive_expr
+
+additive_expr   ::= multiplicative_expr
+                  | additive_expr ("+" | "-") multiplicative_expr
+
+multiplicative_expr
+                ::= unary_expr 
+                  | multiplicative_expr ("*" | "/" | "%" | "<<" | ">>") unary_expr
+
+unary_expr      ::= ("-" | "!" | "not" | "~") unary_expr
+                  | dereference_expression   // * and ^
+                  | primary
+
+primary         ::= literal
+                | identifier [ array_ref ]
+                | address_expression       // @x
+                | procedure_call
+                | ternary_expression
+                | "(" expression ")"
+
+array_ref       ::= "[" expression "]"
+
+// =================================================================
+// TERNARY OPERATOR (?? ::)
+// =================================================================
+ternary_expression
+                ::= logical_or_expr "??"
+                    expression "::" ternary_expression
+                  | primary
+
+// =================================================================
+// PROCEDURE CALL (with optional return count suffix for pointers)
+// =================================================================
+procedure_call  ::= identifier "(" [ argument_list ] ")"
+                | "#" integer_literal procedure_call   // direct call with explicit #N
+
+argument_list   ::= expression { "," expression }
+
+// =================================================================
+// LITERALS (case-insensitive identifiers)
+// =================================================================
+literal         ::= integer_literal     // decimal 16-bit signed
+                  | hex_literal         // e.g., $FF00
+                  | char_literal        // 'A', '\n'
+
+hex_literal     ::= '$' [0-9A-Fa-f]+
+
+// =================================================================
+// IDENTIFIER & KEYWORDS (case-insensitive)
+// =================================================================
+identifier      ::= [a-zA-Z_][a-zA-Z0-9_]*
